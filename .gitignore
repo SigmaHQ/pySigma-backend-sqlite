@@ -181,7 +181,6 @@ src/pdm/models/VERSION
 
 # AI coding assistant state and instructions (local, not part of the backend)
 .remember/
-.claude/
 CLAUDE.md
 .cursor/
 .ruff_cache/
