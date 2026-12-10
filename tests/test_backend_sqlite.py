@@ -1283,6 +1283,27 @@ def test_behaviour_collate_nocase_option_on_a_binary_column():
     assert connection.execute(collating.convert(rule)[0]).fetchall() == [(1, "alice")]
 
 
+def test_behaviour_collate_nocase_option_covers_booleans_stored_as_text():
+    """The text branch of a boolean is string equality, so the option applies to it too."""
+    rule = SigmaCollection.from_yaml(
+        "title: Test\nstatus: test\nlogsource:\n    product: windows\n"
+        "detection:\n    sel:\n        Flag: true\n    condition: sel\n"
+    )
+    connection = sqlite3.connect(":memory:")
+    connection.execute("CREATE TABLE logs (row_id INTEGER PRIMARY KEY, Flag)")
+    connection.executemany(
+        "INSERT INTO logs VALUES (?, ?)",
+        [(1, "True"), (2, "TRUE"), (3, 1), (4, "false"), (5, 0), (6, "yes")],
+    )
+    query = sqliteBackend(collate_nocase=True).convert(rule)[0]
+    assert query == (
+        "SELECT * FROM logs WHERE (Flag='true' COLLATE NOCASE OR Flag=1)"
+    )
+    assert {row[0] for row in connection.execute(query)} == {1, 2, 3}
+    plain = sqliteBackend().convert(rule)[0]
+    assert {row[0] for row in connection.execute(plain)} == {3}
+
+
 def test_behaviour_deep_or_chain_is_accepted_by_sqlite():
     """A flat chain of this length exceeds SQLITE_MAX_EXPR_DEPTH and never matched anything."""
     values = "".join(f"            - v{index}\n" for index in range(5000))
