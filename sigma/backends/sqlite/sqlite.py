@@ -541,7 +541,14 @@ class sqliteBackend(TextQueryBackend):
     def escape_and_quote_field(self, field):
         # SQLite keywords are identifiers only when quoted. This set includes
         # all keywords in SQLite 3.38+, including window-function vocabulary.
-        if re.fullmatch(BARE_NAME, field) and field.upper() not in _SQLITE_KEYWORDS:
+        # TRUE and FALSE are not keywords, but a bare one names a column only if
+        # the table has it and is the constant 1 or 0 otherwise, so they are
+        # quoted as well.
+        if (
+            re.fullmatch(BARE_NAME, field)
+            and field.upper() not in _SQLITE_KEYWORDS
+            and field.upper() not in ("TRUE", "FALSE")
+        ):
             return field
         return quote(field)
 
