@@ -196,21 +196,26 @@ class sqliteBackend(TextQueryBackend):
 
     # Expression for comparing two event fields (fieldref modifier)
     field_equals_field_expression: ClassVar[str | None] = "{field1}={field2}"
-    # |fieldref compares two fields, so the pattern side is event data rather than rule text:
-    # a "%" or "_" that happens to occur in it would otherwise act as a LIKE wildcard and match
-    # far more than the rule asks for. The backslash is escaped first so the two escapes the
-    # other REPLACEs introduce are not escaped again.
+    # |fieldref compares two fields, so the second side is event data rather than rule text.
+    # Used as a LIKE pattern, a "%" or "_" in it would act as a wildcard, and a value over
+    # SQLITE_MAX_LIKE_PATTERN_LENGTH (50,000 bytes) aborts the whole query with "LIKE or GLOB
+    # pattern too complex", so any event could blind the rule. The prefix, suffix and substring
+    # forms therefore compare with substr()/instr() on lower() of both sides, which folds ASCII
+    # like LIKE does. The escaped LIKE pattern below remains for the Unicode runtime function.
     field_ref_like_escape: ClassVar[str] = (
         "REPLACE(REPLACE(REPLACE({field2}, '\\', '\\\\'), '%', '\\%'), '_', '\\_')"
     )
     field_equals_field_startswith_expression: ClassVar[str | None] = (
-        "{field1} LIKE " + field_ref_like_escape + " || '%' ESCAPE '\\'"
+        "substr(lower({field1}), 1, length(lower({field2}))) = lower({field2})"
     )
+    # A start at or below 0 only occurs when the second field is longer, and then the
+    # substring is shorter than it, so the comparison is false as it should be.
     field_equals_field_endswith_expression: ClassVar[str | None] = (
-        "{field1} LIKE '%' || " + field_ref_like_escape + " ESCAPE '\\'"
+        "substr(lower({field1}), length(lower({field1})) - length(lower({field2})) + 1)"
+        " = lower({field2})"
     )
     field_equals_field_contains_expression: ClassVar[str | None] = (
-        "{field1} LIKE '%' || " + field_ref_like_escape + " || '%' ESCAPE '\\'"
+        "instr(lower({field1}), lower({field2})) > 0"
     )
 
     # Timestamp part expressions for time modifiers (|minute, |hour, |day, etc.)
@@ -492,7 +497,7 @@ class sqliteBackend(TextQueryBackend):
 
     def convert_condition_field_eq_field(self, cond, state):
         expression = super().convert_condition_field_eq_field(cond, state)
-        # Only equality is collated: the startswith/endswith forms use LIKE.
+        # Only equality is collated: the startswith/endswith forms fold case with lower().
         if self.collate_nocase and not (cond.value.starts_with or cond.value.ends_with):
             expression = self.collation_expression.format(expr=expression)
         if self.text_mode != "unicode":
