@@ -106,7 +106,7 @@ understands schema 5. The table below describes the portable settings.
 | `re` | `REGEXP` (needs a registered function, see [Limitations](#limitations)) |
 | `cidr` | Expanded mode uses `=` or `LIKE`. Exact mode uses equality for IPv4 `/32` and a registered membership function for other networks |
 | `cased` | `GLOB`; literal `*`, `?`, `[` become `[*]`, `[?]`, `[[]` |
-| `fieldref` | `field1=field2`, or `LIKE` with the second field's `%` and `_` escaped |
+| `fieldref` | `field1=field2`; with `startswith`, `endswith`, `contains`: `substr()`/`instr()` on `lower()` of both fields |
 | `exists` | `IS NOT NULL` / `IS NULL` |
 | `gt`, `gte`, `lt`, `lte` | Compare finite numbers and numeric text numerically |
 | `neq` | Negated equality |
