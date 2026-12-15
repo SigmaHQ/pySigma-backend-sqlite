@@ -4,7 +4,6 @@ import math
 import re
 import sqlite3
 from contextlib import closing
-from decimal import Decimal
 from fractions import Fraction
 from functools import lru_cache
 from itertools import accumulate
@@ -116,6 +115,33 @@ _INTEGER = re.compile(r"-?(?:0|[1-9][0-9]*)\Z")
 _JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?\Z")
 
 
+_CHUNK = 1000
+
+
+def _wide_int(text):
+    """Parse a decimal integer string of any width without Python's digit cap."""
+    negative = text.startswith("-")
+    digits = text[1:] if negative else text
+    total = 0
+    for start in range(0, len(digits), _CHUNK):
+        chunk = digits[start : start + _CHUNK]
+        total = total * 10 ** len(chunk) + int(chunk)
+    return -total if negative else total
+
+
+def _wide_str(number):
+    """Format an integer of any width without Python's digit cap."""
+    if number < 0:
+        return "-" + _wide_str(-number)
+    parts = []
+    base = 10**_CHUNK
+    while number >= base:
+        number, rest = divmod(number, base)
+        parts.append(f"{rest:0{_CHUNK}d}")
+    parts.append(str(number))
+    return "".join(reversed(parts))
+
+
 def _number(value):
     if isinstance(value, str):
         value = value.strip(" \t\r\n")
@@ -123,9 +149,10 @@ def _number(value):
             try:
                 return int(value)
             except ValueError:
-                # Python caps direct decimal string/int conversions. Decimal's
-                # exact conversion can still represent these valid JSON integers.
-                return int(Decimal(value))
+                # Python caps direct decimal string/int conversions, and newer
+                # releases apply the cap to Decimal conversions as well. Parse the
+                # digits in chunks that stay below the limit.
+                return _wide_int(value)
         if not _JSON_NUMBER.fullmatch(value):
             return None
         value = float(value)
@@ -173,7 +200,7 @@ class _ExactSum:
         try:
             return str(total)
         except ValueError:
-            return format(Decimal(total), "f")
+            return _wide_str(total)
 
     finalize = value
 
