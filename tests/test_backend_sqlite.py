@@ -1587,3 +1587,24 @@ def test_dotted_table_quotes_only_components_that_need_it(table, expected):
     (entry,) = json.loads(sqliteBackend(table=table).convert(rules, "zircolite"))
     assert entry["source_table"] == expected
     assert f" FROM {expected} WHERE " in entry["rule"][0]
+
+
+@pytest.mark.parametrize("name", ["true", "False", "TRUE"])
+def test_true_false_field_names_are_quoted(name):
+    """A bare TRUE/FALSE is the constant 1/0 whenever the table lacks such a column."""
+    query = sqliteBackend().convert(
+        SigmaCollection.from_yaml(
+            "title: Test\nstatus: test\nlogsource:\n    product: windows\n"
+            f"detection:\n    sel:\n        '{name}': 1\n    condition: sel\n"
+        )
+    )[0]
+    assert query == f"SELECT * FROM logs WHERE `{name}`=1"
+    connection = sqlite3.connect(":memory:")
+    connection.execute("CREATE TABLE logs (row_id INTEGER PRIMARY KEY, other)")
+    connection.execute("INSERT INTO logs VALUES (1, 'x')")
+    # Bare, the condition was 1=1 and matched every row; quoted, it names a column.
+    with pytest.raises(sqlite3.OperationalError, match="no such column"):
+        connection.execute(query)
+    connection.execute(f"ALTER TABLE logs ADD COLUMN {name}")
+    connection.execute("INSERT INTO logs VALUES (2, 'y', 1)")
+    assert [row[0] for row in connection.execute(query)] == [2]
