@@ -909,9 +909,14 @@ class sqliteBackend(TextQueryBackend):
         self, cond: ConditionFieldEqualsValueExpression, state: ConversionState
     ) -> str:
         """Conversion of field = boolean value expressions, matching text and numeric storage."""
+        value = self.bool_values[cond.value.boolean]
+        if self.collate_nocase:
+            # The text branch is string equality like any other: 'True' and 'TRUE' match.
+            # An explicit COLLATE on the literal governs the comparison.
+            value = self.collation_expression.format(expr=value)
         return self.bool_expression.format(
             field=self.escape_and_quote_field(cond.field),
-            value=self.bool_values[cond.value.boolean],
+            value=value,
             numeric_value=self.bool_numeric_values[cond.value.boolean],
         )
 
