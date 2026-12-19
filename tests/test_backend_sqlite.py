@@ -1320,6 +1320,70 @@ def test_fieldref_like_metacharacters_from_the_event_are_literal():
     assert {row[0] for row in connection.execute(query)} == {1, 4}
 
 
+
+def fieldref_rows(modifier, rows):
+    query = (
+        sqliteBackend()
+        .convert(
+            SigmaCollection.from_yaml(
+                "title: Test\nstatus: test\nlogsource:\n    product: windows\n"
+                f"detection:\n    sel:\n        a|fieldref|{modifier}: b\n"
+                "    condition: sel\n"
+            )
+        )[0]
+        .replace("logs", "t")
+        .replace("SELECT *", "SELECT row_id", 1)
+    )
+    connection = sqlite3.connect(":memory:")
+    connection.execute("CREATE TABLE t (row_id INTEGER PRIMARY KEY, a, b)")
+    connection.executemany(
+        "INSERT INTO t VALUES (?, ?, ?)",
+        [(index, *row) for index, row in enumerate(rows, start=1)],
+    )
+    return {row[0] for row in connection.execute(query)}
+
+
+@pytest.mark.parametrize("modifier", ["startswith", "endswith", "contains"])
+def test_fieldref_forms_use_no_like_pattern(modifier):
+    """Event data is no LIKE pattern: past 50,000 bytes it would abort the query."""
+    query = sqliteBackend().convert(
+        SigmaCollection.from_yaml(
+            "title: Test\nstatus: test\nlogsource:\n    product: windows\n"
+            f"detection:\n    sel:\n        a|fieldref|{modifier}: b\n"
+            "    condition: sel\n"
+        )
+    )[0]
+    assert "LIKE" not in query
+
+
+@pytest.mark.parametrize(
+    "modifier, expected",
+    [
+        ("startswith", {1, 4, 6, 8}),
+        ("endswith", {2, 4, 6, 8}),
+        ("contains", {1, 2, 3, 4, 6, 8}),
+    ],
+)
+def test_behaviour_fieldref_prefix_suffix_substring(modifier, expected):
+    long = "x" * 60000
+    rows = [
+        ("Abcdef", "aBC"),  # prefix, other case
+        ("abcdef", "DEF"),  # suffix, other case
+        ("abcdef", "cd"),  # infix only
+        ("abc", "abc"),  # whole value
+        ("ab", "xab"),  # second field longer
+        ("abc", ""),  # empty second field
+        ("abc", None),  # missing second field
+        # over the LIKE pattern limit
+        ("y" + long if modifier == "endswith" else long + "y", long),
+    ]
+    assert fieldref_rows(modifier, rows) == expected
+
+
+def test_behaviour_fieldref_numbers_compare_as_text():
+    assert fieldref_rows("startswith", [(1234, 12), (1234, 34)]) == {1}
+
+
 # ---- Zircolite rule metadata ----
 
 
