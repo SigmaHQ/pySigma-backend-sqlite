@@ -668,6 +668,7 @@ def test_failed_detection_reports_each_dependent_correlation(fulltext_field):
     assert [entry["title"] for entry in entries] == ["independent"]
     errors = {rule.title: error for rule, error in backend.errors}
     assert errors.keys() == {"broken", "child", "parent"}
+    assert len(backend.errors) == 3
     assert isinstance(errors["broken"], SigmaConditionError)
     assert "missing" in str(errors["broken"])
     for title in ("child", "parent"):

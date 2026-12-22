@@ -644,10 +644,17 @@ class sqliteBackend(TextQueryBackend):
                 )
             return result
 
+        error_count = len(self.errors)
         try:
             output = super().convert_correlation_rule(
                 rule, output_format, method, select
             )
+            # Newer pySigma can collect the error instead of raising it.
+            if len(self.errors) > error_count and self.errors[-1][0] is rule:
+                error = self.errors[-1][1]
+                if isinstance(error, ReferenceConversionError):
+                    rule._sqlite_dependency_failure = (error.dependency, error.reason)
+                return output
             if rule.get_conversion_result():
                 del rule._sqlite_dependency_failure
                 rule.get_conversion_states()[0].sqlite_replacement = replacement
