@@ -77,13 +77,13 @@ correlation includes the regex requirements of its retained references.
 | `sigma_cidr_contains(address, network)` | Exact network membership, as in schema 4. |
 | `sigma_unicode_like(value, pattern)` | Unicode default case folding. Unescaped SQL `%` and `_` match zero or more source code points and one source code point respectively. Backslash escapes the next pattern character. A REAL is read as `CAST(value AS TEXT)` spells it; a BLOB returns false. |
 | `sigma_casefold(value)` | Python `str.casefold()` for text. Other SQLite types retain their values. Used for field equality, grouping and distinct counts. |
+| `sigma_exact_sum(value)` | Integer-preserving aggregate/window function. An integer result in the signed 64-bit range has SQLite type INTEGER. A wider integer has type TEXT with its canonical base-10 spelling. A mixed REAL window yields REAL. |
+| `sigma_numeric_cmp(left, right)` | Numeric comparison across those result types. Returns −1, 0 or 1, or NULL for a missing operand. |
 
 Generated predicates call `sigma_unicode_like` and `sigma_casefold` only when
 the compared values are TEXT. Other values keep SQLite's comparison, including
 column affinity, so INTEGER `445` still equals TEXT `'445'` and REAL `1.0`
 equals `'1'`.
-| `sigma_exact_sum(value)` | Integer-preserving aggregate/window function. An integer result in the signed 64-bit range has SQLite type INTEGER. A wider integer has type TEXT with its canonical base-10 spelling. A mixed REAL window yields REAL. |
-| `sigma_numeric_cmp(left, right)` | Numeric comparison across those result types. Returns −1, 0 or 1, or NULL for a missing operand. |
 
 In Unicode mode `Straße` matches both `STRASSE` and the Sigma wildcard pattern
 `Stra?e`. Each wildcard borders a whole source character, so `stras*` does
@@ -150,36 +150,11 @@ The compiler and the runtime reject one column declared with both
 representations. A 2.2.0 runtime rejects these entries with `Invalid presence
 requirement` rather than reading the array as a list of present fields.
 
-### Measured cost on a disposable table
+### Performance tradeoffs
 
-Five local trials ingested 20,000 rows into fresh databases using Python
-3.14.10. Each row contained `name` and `host`. Half carried `opt` before
-flattening, equally split between NULL and a string. The source-aware run
-also encoded the per-row key list as compact JSON TEXT. File sizes before
-adding indexes were 339,968 bytes for portable ingestion and 724,992 bytes
-with presence. The table below reports median wall time in milliseconds.
-
-| Operation | SQLite 3.38.0 | SQLite 3.54.1 |
-|---|---:|---:|
-| Ingest flattened rows | 28.4 | 28.1 |
-| Ingest with presence capture | 60.3 | 62.1 |
-| Portable literal equality, NOCASE index | 0.18 | 0.16 |
-| Unicode literal equality, same index available | 7.50 | 7.65 |
-| Validate presence on every row | 26.54 | 26.90 |
-| Retrieve all rows with `opt` present, including NULL | 7.92 | 8.42 |
-
-The retrieval row was re-measured on both engines, with Python 3.13, after
-`exists` began using `instr`. The emitted equality selects returned the
-same 200 event IDs. On both engines
-`EXPLAIN QUERY PLAN` reported an index search for portable equality, a table
-scan for Unicode equality, and a table scan plus a recursive lookup
-for source-aware existence. Before indexing, portable equality took 0.80 and
-0.73 ms respectively. The flattened NULL test returned 5,000 rows and the
-source-aware test returned 10,000, matching the ingested keys.
-
-Correlation execution uses SQLite JSON virtual tables. A source named
-`json_each` uses the built-in `json_tree` fallback. A connection that shadows
-both built-ins must make a JSON virtual table available to execute a plan.
+- Ordinary column indexes serve portable literal equality, whereas queries calling `sigma_unicode_like`/`sigma_casefold` or checking a presence JSON array require a table scan.
+- Storing `field-names-v1` roughly doubles ingestion time and database size on narrow schemas; `null-field-names-v1` keeps the column sparse when few fields are explicitly null.
+- Correlation execution uses SQLite JSON virtual tables. A source named `json_each` uses the built-in `json_tree` fallback; a connection shadowing both must expose a JSON virtual table.
 
 ## Correlation results
 

@@ -122,33 +122,8 @@ backend = sqliteBackend(timestamp_field="event_time", timestamp_format="unix")
 ## Performance
 
 The plan path indexes every stage, but dense windows can still produce evidence
-that grows quadratically, and medians and percentiles sort each sample. Prefer
-selective base rules and `execute_plan(limit=...)`; the limit bounds retrieval,
-not preparation. Measure with `tools/benchmark_correlations.py`.
-
-
-### Ordered threshold measurements
-
-`tools/benchmark_correlations.py --ordered --sizes 48 --repeats 5` runs the same
-48 events on sparse and dense windows and compares every alert and evidence ID
-across execution paths. The table gives five-run medians in milliseconds from
-a local run. Prepare measures compilation with EXPLAIN. Standalone and plan
-measure complete execution, including preparation.
-
-| SQLite | References / threshold | Window density | Prepare (ms) | Standalone (ms) | Plan (ms) | Alerts |
-|---|---|---|---:|---:|---:|---:|
-| 3.38.0 | 5 / 2 | Sparse | 0.79 | 2.59 | 2.37 | 38 |
-| 3.38.0 | 5 / 2 | Dense | 0.79 | 5.37 | 4.94 | 47 |
-| 3.38.0 | 12 / 6 | Sparse | 0.87 | 7.57 | 6.80 | 28 |
-| 3.38.0 | 12 / 6 | Dense | 0.87 | 18.25 | 16.47 | 43 |
-| 3.54.1 | 5 / 2 | Sparse | 0.83 | 2.47 | 2.26 | 38 |
-| 3.54.1 | 5 / 2 | Dense | 0.79 | 4.97 | 4.82 | 47 |
-| 3.54.1 | 12 / 6 | Sparse | 0.89 | 6.90 | 6.27 | 28 |
-| 3.54.1 | 12 / 6 | Dense | 0.88 | 16.45 | 15.13 | 43 |
-
-On baseline `e37c71c`, the five-reference SQL was 24,129 bytes and the plan
-had 59 stages. The twelve-reference SQL was 4,170,906 bytes and the plan had
-8,325 stages. The bounded search emits 4,866 and 5,256 bytes respectively and
-uses 12 stages in both cases. It retains each reachable window, reference,
-timestamp and prefix length once. More matching timestamps in a dense window
-still increase preparation and evidence costs.
+that grows quadratically, and medians and percentiles sort each sample. Partial
+ordered thresholds evaluate with one stage per reference rather than enumerating
+subsets, keeping SQL size linear in the reference count. Prefer selective base
+rules and `execute_plan(limit=...)`; the limit bounds retrieval, not
+preparation. Measure with `tools/benchmark_correlations.py`.

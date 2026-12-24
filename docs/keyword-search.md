@@ -41,7 +41,10 @@ columns, so databases ingested without it must be re-ingested.
 - Keyword-dependent `zircolite` entries carry `schema_version: 3` and
   `fulltext: [{"table": "logs", "field": "_sigma_fulltext", "representation": "source-values-v1"}]`,
   deduplicated and sorted. Their correlation plans use `version: 3` with the same
-  list. Exact CIDR dependencies raise both versions to 4 and preserve the fulltext declaration. Entries with neither prerequisite keep version 2.
+  list. Exact CIDR raises both versions to `4`, and schema-5 features (Unicode
+  matching, field presence, or exact sums) raise both to `5`, preserving the
+  `fulltext` declaration in all cases. Entries without any of these prerequisites
+  keep version `2`.
 - `runtime.validate_fulltext(connection, entry["fulltext"])` checks the column
   exists and every row holds non-NULL TEXT, raising `ValueError` otherwise. Run it
   before adding other missing columns or executing the SQL; `execute_plan` runs it

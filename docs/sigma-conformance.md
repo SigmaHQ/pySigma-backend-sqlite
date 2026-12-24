@@ -43,9 +43,9 @@ distinction between absent and explicitly null values.
 ## Inputs affected by pySigma parsing
 
 The [compatibility tests](../tests/test_pysigma_compatibility.py) reproduce
-four remaining limitations on pySigma 2.4.0 and 2.5.0. Six cases have known
-parser outcomes. Each test proceeds to conversion when the parser preserves
-the input.
+four remaining parser limitations (six parametrized xfail cases) on pySigma
+2.4.0 and 2.5.0. Each test proceeds to conversion automatically once the parser
+preserves the input.
 
 | Published input | Parser behavior | Working input or dependency change |
 |---|---|---|

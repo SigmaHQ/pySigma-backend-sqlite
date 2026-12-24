@@ -63,39 +63,50 @@ sigma convert -t sqlite -f zircolite -p sysmon -p windows-logsources rules/
 | Format | Output |
 |---|---|
 | `default` | One standalone SQL statement per detection condition or correlation |
-| `zircolite` | A JSON list with one entry per converted condition or correlation, including metadata and execution requirements. See [output format](https://github.com/wagga40/pySigma-backend-sqlite/blob/main/docs/output-format.md) |
+| `zircolite` | A JSON list with one entry per converted condition or correlation, including metadata and execution requirements. See [output format](https://github.com/SigmaHQ/pySigma-backend-sqlite/blob/main/docs/output-format.md) |
 
 ## Options
 
 Set options when constructing the backend or with `-O name=value` in sigma-cli.
-Changing attributes after construction is unsupported.
-Table and column names must be nonempty. pySigma also forwards options to the
-processing pipeline as `backend_<name>`. A name resembling a misspelled SQLite
-option produces a warning so you can check which setting took effect.
+Changing attributes after construction is unsupported. Table and column names
+must be nonempty. pySigma forwards options to the processing pipeline as
+`backend_<name>`; a name resembling a misspelled SQLite option emits a warning.
+
+### Core options
 
 | Option | Default | Purpose |
 |---|---|---|
 | `table` | `logs` | Table to query. A pipeline `setState` on `table` takes precedence |
-| `collate_nocase` | `false` | Emit `field='value' COLLATE NOCASE` for tables without `NOCASE` columns |
+| `collate_nocase` | `false` | Emit `COLLATE NOCASE` on string, field-to-field, and boolean text equality for tables with `BINARY` columns |
 | `prefilter_bounds` | `true` | Emit Channel/EventID allow-lists for Zircolite storage. Set to `false` for custom collations or event ID coercions |
-| `text_mode` | `portable` | Use `unicode` for Unicode case folding in detections, grouping and distinct counts |
-| `presence_field` | none | JSON array column listing the flattened fields present in each source event |
-| `presence_representation` | `field-names-v1` | Use `null-field-names-v1` when `presence_field` lists only the fields stored as NULL |
-| `sum_mode` | `portable` | Use `exact` to preserve integer window totals beyond SQLite's signed 64-bit range |
 | `week_mode` | `iso` | ISO week of year (1–53). Use `legacy` for SQLite's Monday-based week 0–53 |
-| `modifier_mode` | `sigma` | `windash` expands every dash position and `re\|startswith`/`re\|endswith` stay within the field. Use `pysigma` for pySigma's own expansion, as in 2.1 |
+| `modifier_mode` | `sigma` | `windash` expands all dash positions (up to 3) and `re\|startswith`/`re\|endswith` anchor to field boundaries. Use `pysigma` for 2.1-era behavior |
 | `max_flat_operands` | `100` | Longer AND/OR chains are nested to stay under SQLite's expression depth limit |
-| `cidr_mode` | `expanded` | Use portable prefix matching or opt into exact network membership with `exact` |
-| `fulltext_field` | none | Column of searchable event text; enables [keyword search](https://github.com/wagga40/pySigma-backend-sqlite/blob/main/docs/keyword-search.md) |
-| `timestamp_field` | `timestamp` | Event time column used by correlations |
-| `timestamp_format` | `iso` | `iso`, `unix`, `unix_ms` or `unix_us` |
+| `fulltext_field` | none | Column of searchable event text; enables [keyword search](https://github.com/SigmaHQ/pySigma-backend-sqlite/blob/main/docs/keyword-search.md) (schema 3) |
+
+### Correlation options
+
+| Option | Default | Purpose |
+|---|---|---|
+| `timestamp_field` | `timestamp` | Event time column |
+| `timestamp_format` | `iso` | `iso`, `unix`, `unix_ms`, or `unix_us` |
 | `timestamp_seconds_expression` | ISO parser | SQL turning `{field}` into Unix seconds; overrides `timestamp_format` |
 | `event_id_field` | `rowid` | Non-NULL, per-table unique event identifier for correlation evidence |
 | `observation_end` | latest event | Unix seconds up to which absence windows can expire |
 
-The optional Unicode, presence and exact-sum contracts require a consumer that
-understands schema 5. The table below describes the portable settings.
-[Sigma 2.1 feature support and parser compatibility](https://github.com/wagga40/pySigma-backend-sqlite/blob/main/docs/sigma-conformance.md)
+### Optional schema 4–5 modes
+
+These require a consumer that validates execution requirements and registers the
+declared SQL helpers ([output format](https://github.com/SigmaHQ/pySigma-backend-sqlite/blob/main/docs/output-format.md),
+[Sigma 2.1 support](https://github.com/SigmaHQ/pySigma-backend-sqlite/blob/main/docs/sigma-conformance.md)).
+
+| Option | Default | Purpose |
+|---|---|---|
+| `cidr_mode` | `expanded` | Portable prefix matching, or `exact` for IP-family-aware membership (schema 4, except IPv4 `/32`) |
+| `text_mode` | `portable` | Use `unicode` for full Unicode case folding in detections, field references, keywords, grouping, and distinct counts (schema 5) |
+| `sum_mode` | `portable` | Use `exact` for arbitrary-width integer totals beyond SQLite's signed 64-bit range (schema 5) |
+| `presence_field` | none | JSON array column of present fields so `exists` distinguishes absent from explicit null (schema 5) |
+| `presence_representation` | `field-names-v1` | Use `null-field-names-v1` when `presence_field` lists only fields stored as NULL (schema 5) |
 
 ## Generated SQL
 
@@ -137,9 +148,9 @@ Generated SQL handles the following cases.
 ## Correlations
 
 All Sigma correlation types run in SQLite, including chains, aliases and extended
-temporal conditions. See [correlations](https://github.com/wagga40/pySigma-backend-sqlite/blob/main/docs/correlations.md)
-for their semantics and the [migration guide](https://github.com/wagga40/pySigma-backend-sqlite/blob/main/docs/migration-v2.md)
-for upgrading from backend 1.x.
+temporal conditions. See [correlations](https://github.com/SigmaHQ/pySigma-backend-sqlite/blob/main/docs/correlations.md)
+for their semantics and the [migration guide](https://github.com/SigmaHQ/pySigma-backend-sqlite/blob/main/docs/migration-v2.md)
+for upgrading from earlier versions.
 
 The processing pipeline's `max_correlation_query_length` policy limits the
 combined length of referenced queries before SQLite compilation. An over-limit
@@ -180,14 +191,14 @@ or equality index. When an IPv6 network fixes a nonzero first group of 16 bits,
 SQLite checks that group before parsing the address, allowing any valid letter
 case or leading zeros. This check can use a compatible index. Other IPv6
 networks skip values without a colon before parsing.
-Exact IPv4 `/32` uses a built-in SQLite comparison. Zircolite 4.7.1 can run
-these entries without registering a function. Entries that use the CIDR
-function require a schema-4 consumer. [Original CIDR report](https://github.com/SigmaHQ/pySigma-backend-sqlite/issues/17)
+Exact IPv4 `/32` uses a built-in SQLite comparison, so schema-2/3 consumers can
+run those entries without registering a function. Other exact CIDR entries
+require a schema-4 consumer. [Original CIDR report](https://github.com/SigmaHQ/pySigma-backend-sqlite/issues/17)
 
 ## Keyword search
 
 Keyword (fieldless) rules need `fulltext_field`, a column holding each event's
-searchable text. See [keyword search](https://github.com/wagga40/pySigma-backend-sqlite/blob/main/docs/keyword-search.md).
+searchable text. See [keyword search](https://github.com/SigmaHQ/pySigma-backend-sqlite/blob/main/docs/keyword-search.md).
 
 ## Limitations
 
@@ -197,13 +208,13 @@ searchable text. See [keyword search](https://github.com/wagga40/pySigma-backend
   backreferences. For trusted rules, pass `policy=TrustedPolicy` (from
   `sigma.policy.profiles`) to `SigmaCollection.from_yaml()`; the patterns must then
   suit Python's `re`.
-- **Case folding.** Stock BINARY columns compare literal text case-sensitively. SQLite NOCASE columns or `collate_nocase=True` cover ASCII. Set `text_mode="unicode"` and register the runtime helpers for Unicode equality, wildcards, field comparisons and keywords.
+- **Case folding.** Portable mode folds ASCII only (`NOCASE` columns or `collate_nocase=True`). For full Unicode folding, set `text_mode="unicode"` and register the schema-5 helpers.
 - **Timestamp parts** use `strftime()` and need ISO-8601 text; a numeric epoch is
-  read as a Julian day. ISO week 53 occurs in some years. Only `week_mode="legacy"` can produce week 0.
-- **Field existence.** The default uses SQL NULL as a proxy for absence. With `presence_field`, `exists` also counts an explicitly null field. The column lists every field of the source event, or only the fields stored as NULL with `presence_representation="null-field-names-v1"`. That mode reads the field's own column first and matches listed names ASCII case-insensitively.
-- **Multi-field `value_count`** counts distinct complete tuples in each window. A NULL component excludes that tuple from the count.
+  read as a Julian day. ISO week 53 occurs in some years; only `week_mode="legacy"` produces week 0.
+- **Field existence.** By default, SQL `NULL` represents absence. To distinguish absent fields from explicit nulls, configure `presence_field` (see [capturing source presence](https://github.com/SigmaHQ/pySigma-backend-sqlite/blob/main/docs/output-format.md#capturing-source-presence)).
+- **Multi-field `value_count`** counts distinct complete tuples in each window; a `NULL` component excludes that tuple.
 - **Unknown columns.** A query naming a column the table lacks fails to prepare.
-  Add missing columns as `NULL` first; see [output format](https://github.com/wagga40/pySigma-backend-sqlite/blob/main/docs/output-format.md).
+  Add missing columns as `NULL` first; see [output format](https://github.com/SigmaHQ/pySigma-backend-sqlite/blob/main/docs/output-format.md).
 
 ## Development
 
@@ -213,13 +224,8 @@ poetry run pytest
 SQLITE_MIN_BINARY=/path/to/sqlite-3.38 poetry run pytest tests/test_sqlite_minimum.py
 ```
 
-`tools/audit_corpus.py` converts and prepares a SigmaHQ checkout per profile (see
-[coverage](https://github.com/wagga40/pySigma-backend-sqlite/blob/main/docs/keyword-search.md#coverage)).
-`tools/benchmark_correlations.py` times sparse and dense correlation windows.
-`tools/benchmark_cidr.py` compares expanded and exact event queries and
-materialized correlations over indexed and unindexed IPv4 and IPv6 data.
-It checks event and evidence identities and records SQLite query plans.
+Helper scripts under `tools/`:
 
-```shell
-poetry run python tools/benchmark_cidr.py --size 100000 --iterations 5 --output cidr.json
-```
+- `tools/audit_corpus.py`: converts and prepares a SigmaHQ checkout per profile (see [coverage](https://github.com/SigmaHQ/pySigma-backend-sqlite/blob/main/docs/keyword-search.md#coverage)).
+- `tools/benchmark_correlations.py`: times sparse and dense correlation windows.
+- `tools/benchmark_cidr.py`: compares expanded and exact CIDR queries over indexed and unindexed IPv4/IPv6 data.

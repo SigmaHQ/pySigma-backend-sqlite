@@ -78,7 +78,7 @@ The bundled pySigma 2.0.3 changes also affect existing portable output.
 - Rule metadata loses control characters, line breaks included, so a multi-line
   `description` becomes one line with nothing where each break was.
 
-## Sigma 2.1 conformance changes
+### Sigma 2.1 conformance changes
 
 Regenerate an existing rule containing `stamp|week: 1` to pick up ISO week
 numbering. It now includes 1 January 2025. Select `week_mode="legacy"` to
@@ -98,11 +98,12 @@ child and ignored the replacement. The parent reads `alert_id`,
 `group_keys`. A replacement that drops or renames one of those columns makes
 the parent query fail when SQLite prepares it.
 
-With default options, existing consumers receive schema versions 2–4.
-Enabling Unicode matching, per-row presence, or exact aggregation can produce
-schema 5. Upgrade the executor before distributing those entries. Existing
-flattened event stores need a new presence column populated from their source
-records before they can distinguish missing and explicitly null fields.
+Default options emit schema 2; `fulltext_field` produces schema 3,
+`cidr_mode="exact"` produces schema 4 (except IPv4 `/32`), and enabling
+Unicode matching, per-row presence, or exact sums produces schema 5. Upgrade
+the executor before distributing schema-5 entries. Existing flattened event
+stores need a presence column populated from source records before they can
+distinguish missing and explicitly null fields.
 [Consumer contract](output-format.md) · [Support and examples](sigma-conformance.md)
 
 ## From 2.2.0 to 2.3.0
@@ -147,21 +148,14 @@ transformations and a ReDoS in `sigma.matching`.
   when absent.
 - Schema versions stay unchanged for all existing defaults.
 
-### Reproducing the Zircolite-Rules-v2 release
+### Zircolite-Rules-v2 notes
 
-The [Rules v2 snapshot](https://github.com/wagga40/Zircolite-Rules-v2/tree/38c4e8a664df4feef1da1547acaaadd218454d2b)
-uses backend 2.3.0, pySigma 2.1.2, and Windows and Sysmon pipelines 3.0.0.
-With backend 2.3.0, those pipelines, and the same 15 source revisions, pySigma
-2.4.0 reproduces the published rules unchanged. With the unreleased backend,
-expect updated SQL only on rules that use `|fieldref` with `startswith`,
-`endswith`, or `contains` (such as Hayabusa's `|fieldref|endswith` rules).
-pySigma 2.5.0 adds two detections because its shared Windows mapping recognizes
-`smbclient-connectivity` and `smbserver-connectivity`. The two additions also
-occur with the released backend 2.3.0. Review them separately before publishing.
+Against the [Rules v2 snapshot](https://github.com/wagga40/Zircolite-Rules-v2/tree/38c4e8a664df4feef1da1547acaaadd218454d2b)
+(backend 2.3.0, pySigma 2.1.2, Windows/Sysmon pipelines 3.0.0):
 
-For a release comparison, use isolated environments for the locked control and
-the candidate wheel. In each, run the [Rules v2 maintenance checks](https://github.com/wagga40/Zircolite-Rules-v2/blob/main/docs/maintenance.md)
-at the same `release-manifest.json` revisions. Compare the audit exclusions and
-run `ruleset_diff.py` on the two regenerated directories, including experimental
-correlations. Repeat with the released backend on the candidate pySigma version
-to isolate changes in rule eligibility from changes in SQL generation.
+- With backend 2.3.0 and pySigma 2.4.0, published rules reproduce unchanged;
+  upgrading to this backend updates only rules using `|fieldref` with
+  `startswith`/`endswith`/`contains` (2 Hayabusa rules).
+- Upgrading pySigma to 2.5.0 adds two Windows detections (`smbclient-connectivity`
+  and `smbserver-connectivity`, independent of the backend). Compare control and
+  candidate environments with `ruleset_diff.py` ([Rules v2 maintenance](https://github.com/wagga40/Zircolite-Rules-v2/blob/main/docs/maintenance.md)).
