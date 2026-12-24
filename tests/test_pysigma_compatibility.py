@@ -3,6 +3,7 @@
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -163,32 +164,20 @@ def test_nul_literal_has_a_conversion_diagnostic(key):
         sqliteBackend(fulltext_field="v").convert(rules)
 
 
-def test_wide_followed_by_base64_executes():
-    rules = SigmaCollection.from_dicts([rule({"v|wide|base64": "ab"})])
-    with sqlite3.connect(":memory:") as db:
+@pytest.mark.parametrize("encoding", ["wide", "utf16le"])
+def test_utf16le_followed_by_base64_executes(encoding):
+    rules = SigmaCollection.from_dicts([rule({f"v|{encoding}|base64": "ab"})])
+    with closing(sqlite3.connect(":memory:")) as db:
         db.execute("create table logs(v text)")
-        db.execute("insert into logs values ('YQBiAA==')")
-        assert db.execute(sqliteBackend().convert(rules)[0]).fetchone() == ("YQBiAA==",)
+        db.executemany(
+            "insert into logs values (?)", [("YWI=",), ("YQBiAA==",), (None,)]
+        )
+        (query,) = sqliteBackend().convert(rules)
+        assert db.execute(query).fetchall() == [("YQBiAA==",)]
 
 
 # Each expected failure is tied to an observable parser result. When pySigma
 # preserves the input, the same fixture exercises conversion and execution.
-def test_published_utf16le_alias():
-    from sigma.exceptions import SigmaModifierError
-
-    try:
-        rules = SigmaCollection.from_dicts([rule({"v|utf16le|base64": "ab"})])
-    except SigmaModifierError as exc:
-        if "Unknown modifier 'utf16le'" in str(exc):
-            pytest.xfail("pySigma lacks the published utf16le alias; use wide")
-        raise
-    (sql,) = sqliteBackend().convert(rules)
-    with sqlite3.connect(":memory:") as db:
-        db.execute("CREATE TABLE logs(v TEXT)")
-        db.execute("INSERT INTO logs VALUES ('YQBiAA==')")
-        assert db.execute(sql).fetchall() == [("YQBiAA==",)]
-
-
 def test_detection_integer_threshold_survives_parsing():
     threshold = 9007199254740993
     rules = SigmaCollection.from_dicts([rule({"v|gt": threshold})])

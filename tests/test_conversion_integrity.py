@@ -4,6 +4,8 @@ import copy
 import json
 import pickle
 import sqlite3
+from contextlib import closing
+from dataclasses import replace
 
 import pytest
 from helpers import correlation, detection
@@ -13,6 +15,7 @@ from sigma.exceptions import (
     SigmaCorrelationRuleError,
     SigmaTransformationError,
 )
+from sigma.policy.profiles import SafePolicy
 from sigma.processing.pipeline import ProcessingPipeline
 
 from sigma.backends.sqlite import sqliteBackend
@@ -252,6 +255,73 @@ def test_reconvert_replaced_child_when_its_source_table_changes():
         child, callback=lambda *args: args[-1] + " LIMIT 1"
     )
     assert backend.convert_correlation_rule(parent)
+
+
+@pytest.mark.parametrize("output_format", ["default", "zircolite"])
+def test_correlation_policy_limits_combined_references_and_allows_retry(output_format):
+    # EventID=1 and EventID=2 are nine characters each, even when their
+    # standalone output is suppressed.
+    rules = SigmaCollection.from_dicts(
+        [detection(), detection("b", 2), correlation(refs=("a", "b"))]
+    )
+    policy = replace(SafePolicy, max_correlation_query_length=17)
+    backend = sqliteBackend(ProcessingPipeline(policy=policy))
+    with pytest.raises(SigmaConversionError, match="maximum total length of 17"):
+        backend.convert(rules, output_format)
+
+    backend.processing_pipeline = ProcessingPipeline(
+        policy=replace(policy, max_correlation_query_length=18)
+    )
+    result = backend.convert(rules, output_format)
+    if output_format == "zircolite":
+        result = json.loads(result)
+    assert len(result) == 1
+
+
+def test_correlation_policy_failure_is_collected_once_and_isolated():
+    rules = SigmaCollection.from_dicts(
+        [
+            detection(),
+            correlation(name="child"),
+            correlation(refs=("child",), name="parent"),
+            detection("independent"),
+        ]
+    )
+    policy = replace(SafePolicy, max_correlation_query_length=8)
+    backend = sqliteBackend(ProcessingPipeline(policy=policy), collect_errors=True)
+    entries = json.loads(backend.convert(rules, "zircolite"))
+    assert [entry["title"] for entry in entries] == ["independent"]
+    (child, error), (parent, dependent) = backend.errors
+    assert child.title == "child" and isinstance(error, SigmaConversionError)
+    assert parent.title == "parent" and isinstance(dependent, SigmaCorrelationRuleError)
+    assert "child" in str(dependent) and "failed to convert" in str(dependent)
+
+
+def test_direct_parent_conversion_counts_predicates_of_inline_children():
+    rules = SigmaCollection.from_dicts(
+        [
+            detection(),
+            detection("b", 2),
+            correlation(name="child", condition={"gte": 1}),
+            correlation(refs=("child", "b"), name="parent", condition={"gte": 1}),
+        ]
+    )
+    rules.resolve_rule_references()
+    a, b, _, parent = rules.rules
+    backend = sqliteBackend()
+    backend.convert_rule(a)
+    backend.convert_rule(b)
+    # Direct callers can compile the parent without first exporting the child.
+    [query] = backend.convert_correlation_rule(parent)
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.execute("CREATE TABLE logs(EventID INTEGER, timestamp TEXT, Host TEXT)")
+        db.execute("INSERT INTO logs VALUES(1,'2025-01-01','x')")
+        assert len(db.execute(query).fetchall()) == 1
+
+    policy = replace(SafePolicy, max_correlation_query_length=17)
+    backend.processing_pipeline = ProcessingPipeline(policy=policy)
+    with pytest.raises(SigmaConversionError, match="maximum total length of 17"):
+        backend.convert_correlation_rule(parent)
 
 
 def test_failed_intermediate_blocks_all_parents_until_retry():

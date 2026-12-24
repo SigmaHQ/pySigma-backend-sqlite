@@ -1296,9 +1296,7 @@ def test_behaviour_collate_nocase_option_covers_booleans_stored_as_text():
         [(1, "True"), (2, "TRUE"), (3, 1), (4, "false"), (5, 0), (6, "yes")],
     )
     query = sqliteBackend(collate_nocase=True).convert(rule)[0]
-    assert query == (
-        "SELECT * FROM logs WHERE (Flag='true' COLLATE NOCASE OR Flag=1)"
-    )
+    assert query == ("SELECT * FROM logs WHERE (Flag='true' COLLATE NOCASE OR Flag=1)")
     assert {row[0] for row in connection.execute(query)} == {1, 2, 3}
     plain = sqliteBackend().convert(rule)[0]
     assert {row[0] for row in connection.execute(plain)} == {3}
@@ -1339,7 +1337,6 @@ def test_fieldref_like_metacharacters_from_the_event_are_literal():
         ],
     )
     assert {row[0] for row in connection.execute(query)} == {1, 4}
-
 
 
 def fieldref_rows(modifier, rows):

@@ -12,6 +12,7 @@ import hashlib
 import itertools
 import json
 import math
+from copy import copy
 from dataclasses import asdict, dataclass
 
 from sigma.correlations import (
@@ -239,6 +240,9 @@ class CorrelationCompiler:
         self.source_tables = {}
         self.diagnostic_queries = []
         self._discover(root)
+        # This compiler replaces pySigma's search phase. Check its policy
+        # after resolving failed dependencies and before emitting SQL.
+        backend.check_correlation_referenced_queries_length(self._policy_rule(root))
         fulltext = {
             (item["table"], item["field"]): item
             for states in self.records.values()
@@ -299,6 +303,28 @@ class CorrelationCompiler:
         elif id(rule) not in self.records:
             self.records[id(rule)] = self._compiled_records(rule)
         self.active.remove(id(rule))
+
+    def _policy_rule(self, rule):
+        """Count the inputs of a child compiled inline by a direct caller.
+
+        pySigma normally compiles children first and measures their stored
+        queries. Flatten only references without a result, leaving the actual
+        graph intact for grouping, aliases and evidence.
+        """
+        refs = []
+        for ref in rule.referenced_rules:
+            if isinstance(ref.rule, SigmaCorrelationRule):
+                try:
+                    ref.rule.get_conversion_result()
+                except SigmaConversionError:
+                    refs.extend(self._policy_rule(ref.rule).referenced_rules)
+                    continue
+            refs.append(ref)
+        if refs == rule.referenced_rules:
+            return rule
+        view = copy(rule)
+        view.referenced_rules = refs
+        return view
 
     def _compiled_records(self, rule):
         try:

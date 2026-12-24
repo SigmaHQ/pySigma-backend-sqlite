@@ -17,7 +17,7 @@ Maintained by [wagga](https://github.com/wagga40/).
 pip install pysigma-backend-sqlite
 ```
 
-Requires Python 3.11+ and [pySigma](https://github.com/SigmaHQ/pySigma) 2.1.2 or
+Requires Python 3.11+ and [pySigma](https://github.com/SigmaHQ/pySigma) 2.4.0 or
 newer within the 2.x series. Correlation output needs SQLite 3.38 or newer. Use sigma-cli 4.0 or newer:
 sigma-cli 3.x requires pySigma 1.x, so alongside it pip installs backend 2.0.0,
 which has no keyword search.
@@ -111,18 +111,23 @@ understands schema 5. The table below describes the portable settings.
 | `gt`, `gte`, `lt`, `lte` | Compare finite numbers and numeric text numerically |
 | `neq` | Negated equality |
 | `minute`, `hour`, `day`, `week`, `month`, `year` | Calendar part of an ISO-8601 timestamp |
-| `base64`, `base64offset`, `wide`, `utf16be`, `utf16`, `windash` | Expanded into text predicates. Follow byte encodings with a Base64 modifier |
+| `base64`, `base64offset`, `utf16le` (alias `wide`), `utf16be`, `utf16`, `windash` | Expanded into text predicates. Follow byte encodings with a Base64 modifier |
 
 Generated SQL handles the following cases.
 
 - **Negation.** Sigma reads a condition on a missing field as false; SQLite reads
   it as `NULL`, and `NOT NULL` drops the row. Every `NOT` therefore wraps its
   operand: `EventID=1 AND (NOT COALESCE((CommandLine LIKE '%foo%' ESCAPE '\'), 0))`.
-- **Case.** `LIKE` ignores case; `=` does only on `NOCASE` columns (Zircolite's
-  layout), otherwise set `collate_nocase`.
-- **Booleans.** `Flag: true` matches text or integer storage: `(Flag='true' OR Flag=1)`.
-- **Field names.** SQLite keywords and names with characters other than letters,
-  digits and `_` are quoted with backticks. `field: null` becomes `field IS NULL`.
+- **Case.** `LIKE` ignores ASCII case, while `=` is case-sensitive on plain
+  SQLite `BINARY` columns and case-insensitive on `COLLATE NOCASE` columns
+  (Zircolite's default). On tables without `NOCASE` columns, enable
+  `collate_nocase=True` (applies to string equality, field-to-field equality,
+  and the text branch of boolean comparisons).
+- **Booleans.** `Flag: true` matches text or integer storage: `(Flag='true' OR Flag=1)`
+  (or `(Flag='true' COLLATE NOCASE OR Flag=1)` with `collate_nocase=True`).
+- **Field names.** SQLite keywords, `true`/`false`, and names with characters
+  other than letters, digits and `_` are quoted with backticks. `field: null`
+  becomes `field IS NULL`.
 - **Numeric comparisons.** `gt`, `gte`, `lt` and `lte` validate and convert the
   stored value before comparison. A plain index on that column cannot supply a
   range lookup for this predicate, even on an `INTEGER` column. Detections read
@@ -135,6 +140,11 @@ All Sigma correlation types run in SQLite, including chains, aliases and extende
 temporal conditions. See [correlations](https://github.com/wagga40/pySigma-backend-sqlite/blob/main/docs/correlations.md)
 for their semantics and the [migration guide](https://github.com/wagga40/pySigma-backend-sqlite/blob/main/docs/migration-v2.md)
 for upgrading from backend 1.x.
+
+The processing pipeline's `max_correlation_query_length` policy limits the
+combined length of referenced queries before SQLite compilation. An over-limit
+correlation raises `SigmaConversionError`. With `collect_errors=True`, unrelated
+rules still convert and `backend.errors` records the affected rules.
 
 ## CIDR matching
 

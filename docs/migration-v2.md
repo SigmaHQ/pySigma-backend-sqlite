@@ -119,3 +119,46 @@ transformations and a ReDoS in `sigma.matching`.
   using it stay at schema and plan version 5 and name the representation in
   `presence`. A 2.2.0 executor rejects them, so upgrade the executor before
   distributing them. [Capturing source presence](output-format.md#capturing-source-presence)
+
+## After 2.3.0 (unreleased)
+
+- Upgrade pySigma to `>=2.4.0,<3` before installing the backend. Development
+  uses 2.5.0. Keep pipeline versions fixed when comparing generated rulesets.
+- Python 3.15 is supported (`strict.py` parses and formats wide integers in
+  chunks without relying on `Decimal` bypassing Python's digit cap).
+- Both output formats honor the pipeline's `max_correlation_query_length`
+  setting. The default is 10,000,000 characters across the referenced queries.
+  A correlation exceeding that limit now fails conversion. Review the
+  referenced rules and the [pySigma policy changes](https://github.com/SigmaHQ/pySigma/releases/tag/v2.4.0)
+  when investigating a new rejection.
+- With `collect_errors=True`, dependent correlations retain the originating
+  failure on pySigma 2.4.1 and later.
+- `|fieldref` with `startswith`, `endswith`, or `contains` now emits
+  `substr()`/`instr()` on `lower()` of both fields instead of `LIKE` with
+  escaped `REPLACE(...)`, avoiding SQLite's 50,000-byte `LIKE` pattern-length
+  abort on long event values. Existing saved rulesets with those rules will
+  show updated SQL when regenerated (for example, Hayabusa `|fieldref|endswith`
+  rules in `Zircolite-Rules-v2`).
+- With `collate_nocase=True`, boolean comparisons also apply `COLLATE NOCASE`
+  to their text branch (`Flag='true' COLLATE NOCASE OR Flag=1`). Default output
+  (`collate_nocase=False`) is unchanged.
+- Field names `true` and `false` (any case) are backtick-quoted so they always
+  refer to columns rather than evaluating as SQLite boolean constants `1`/`0`
+  when absent.
+- Schema versions stay unchanged for all existing defaults.
+
+### Reproducing the Zircolite-Rules-v2 release
+
+The [Rules v2 snapshot](https://github.com/wagga40/Zircolite-Rules-v2/tree/38c4e8a664df4feef1da1547acaaadd218454d2b)
+uses pySigma 2.1.2 and Windows and Sysmon pipelines 3.0.0. With those pipelines
+and the same 15 source revisions, pySigma 2.4.0 reproduces the published rules.
+pySigma 2.5.0 adds two detections because its shared Windows mapping recognizes
+`smbclient-connectivity` and `smbserver-connectivity`. The two additions also
+occur with the released backend 2.3.0. Review them separately before publishing.
+
+For a release comparison, use isolated environments for the locked control and
+the candidate wheel. In each, run the [Rules v2 maintenance checks](https://github.com/wagga40/Zircolite-Rules-v2/blob/main/docs/maintenance.md)
+at the same `release-manifest.json` revisions. Compare the audit exclusions and
+run `ruleset_diff.py` on the two regenerated directories, including experimental
+correlations. Repeat with the released backend on the candidate pySigma version
+to isolate changes in rule eligibility from changes in SQL generation.
