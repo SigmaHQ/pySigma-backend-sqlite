@@ -320,8 +320,11 @@ def test_direct_parent_conversion_counts_predicates_of_inline_children():
 
     policy = replace(SafePolicy, max_correlation_query_length=17)
     backend.processing_pipeline = ProcessingPipeline(policy=policy)
-    with pytest.raises(SigmaConversionError, match="maximum total length of 17"):
+    with pytest.raises(
+        SigmaConversionError, match="maximum total length of 17"
+    ) as exc_info:
         backend.convert_correlation_rule(parent)
+    assert exc_info.value.rule is parent
 
 
 def test_failed_intermediate_blocks_all_parents_until_retry():

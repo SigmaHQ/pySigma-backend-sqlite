@@ -242,7 +242,13 @@ class CorrelationCompiler:
         self._discover(root)
         # This compiler replaces pySigma's search phase. Check its policy
         # after resolving failed dependencies and before emitting SQL.
-        backend.check_correlation_referenced_queries_length(self._policy_rule(root))
+        policy_rule = self._policy_rule(root)
+        try:
+            backend.check_correlation_referenced_queries_length(policy_rule)
+        except SigmaConversionError as error:
+            if error.rule is policy_rule:
+                error.rule = root
+            raise
         fulltext = {
             (item["table"], item["field"]): item
             for states in self.records.values()

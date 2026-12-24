@@ -150,8 +150,11 @@ transformations and a ReDoS in `sigma.matching`.
 ### Reproducing the Zircolite-Rules-v2 release
 
 The [Rules v2 snapshot](https://github.com/wagga40/Zircolite-Rules-v2/tree/38c4e8a664df4feef1da1547acaaadd218454d2b)
-uses pySigma 2.1.2 and Windows and Sysmon pipelines 3.0.0. With those pipelines
-and the same 15 source revisions, pySigma 2.4.0 reproduces the published rules.
+uses backend 2.3.0, pySigma 2.1.2, and Windows and Sysmon pipelines 3.0.0.
+With backend 2.3.0, those pipelines, and the same 15 source revisions, pySigma
+2.4.0 reproduces the published rules unchanged. With the unreleased backend,
+expect updated SQL only on rules that use `|fieldref` with `startswith`,
+`endswith`, or `contains` (such as Hayabusa's `|fieldref|endswith` rules).
 pySigma 2.5.0 adds two detections because its shared Windows mapping recognizes
 `smbclient-connectivity` and `smbserver-connectivity`. The two additions also
 occur with the released backend 2.3.0. Review them separately before publishing.
