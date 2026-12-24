@@ -121,7 +121,7 @@ transformations and a ReDoS in `sigma.matching`.
   `presence`. A 2.2.0 executor rejects them, so upgrade the executor before
   distributing them. [Capturing source presence](output-format.md#capturing-source-presence)
 
-## After 2.3.0 (unreleased)
+## From 2.3.0 to 2.4.0
 
 - Upgrade pySigma to `>=2.4.0,<3` before installing the backend. Development
   uses 2.5.0. Keep pipeline versions fixed when comparing generated rulesets.
@@ -154,7 +154,7 @@ Against the [Rules v2 snapshot](https://github.com/wagga40/Zircolite-Rules-v2/tr
 (backend 2.3.0, pySigma 2.1.2, Windows/Sysmon pipelines 3.0.0):
 
 - With backend 2.3.0 and pySigma 2.4.0, published rules reproduce unchanged;
-  upgrading to this backend updates only rules using `|fieldref` with
+  upgrading to 2.4.0 updates only rules using `|fieldref` with
   `startswith`/`endswith`/`contains` (2 Hayabusa rules).
 - Upgrading pySigma to 2.5.0 adds two Windows detections (`smbclient-connectivity`
   and `smbserver-connectivity`, independent of the backend). Compare control and
